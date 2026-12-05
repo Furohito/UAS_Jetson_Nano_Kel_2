@@ -6,30 +6,44 @@ Target kompatibilitas: Python 3.6.9+
 
 from pathlib import Path
 
-# Root folder proyek UAS_AI_ROBOTICS
+
+# ============================================================
+# PATH PROYEK DAN KALIBRASI
+# ============================================================
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# Lokasi file hasil kalibrasi stereo versi (3)
 CALIBRATION_FILE = (
     PROJECT_ROOT / "calibration" / "stereo_calibration.npz"
 )
 
-# Resolusi sesuai hasil kalibrasi versi (3)
+
+# ============================================================
+# KONFIGURASI RESOLUSI KAMERA
+# ============================================================
+
 IMAGE_WIDTH = 1280
 IMAGE_HEIGHT = 720
 IMAGE_SIZE = (IMAGE_WIDTH, IMAGE_HEIGHT)
 
-# Konfigurasi kamera Jetson Nano
+
+# ============================================================
+# KONFIGURASI STEREO CAMERA - JETSON NANO
+# ============================================================
+
 CAMERA_LEFT_ID = 0
 CAMERA_RIGHT_ID = 1
+
 CAMERA_FPS = 30
 CAMERA_FLIP_METHOD = 2
 
-# Pengaturan deteksi objek
+
+# ============================================================
+# KONFIGURASI COMPUTER VISION
+# ============================================================
+
 MIN_CONTOUR_AREA = 500
 
-# Rentang HSV awal untuk tiga target warna
-# Nilai dapat disesuaikan berdasarkan pencahayaan.
 HSV_RANGES = {
     "RED": [
         ((0, 100, 70), (10, 255, 255)),
@@ -45,6 +59,19 @@ HSV_RANGES = {
     ]
 }
 
-# Keamanan aktuator: nonaktif selama pengembangan
+
+# ============================================================
+# BATAS PENGUKURAN JARAK
+# ============================================================
+
+MIN_DEPTH_M = 0.30
+MAX_DEPTH_M = 1.00
+
+
+# ============================================================
+# KONFIGURASI AKTUATOR
+# ============================================================
+
+# Tetap False selama pengujian kamera dan computer vision.
 ENABLE_SERVO = False
 ENABLE_LASER = False

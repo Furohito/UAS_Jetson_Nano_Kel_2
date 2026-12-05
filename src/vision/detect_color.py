@@ -1,8 +1,7 @@
 
 """
 Color Detection menggunakan HSV dan OpenCV.
-Kompatibel dengan Python 3.6+.
-python -m unittest discover -s tests -p "test_*.py" -v
+Kompatibel dengan Python 3.6+ dan OpenCV 3/4.
 """
 
 import cv2
@@ -52,7 +51,11 @@ class ColorDetector:
                 lower = np.array(lower, dtype=np.uint8)
                 upper = np.array(upper, dtype=np.uint8)
 
-                mask = cv2.inRange(hsv, lower, upper)
+                mask = cv2.inRange(
+                    hsv,
+                    lower,
+                    upper
+                )
 
                 combined_mask = cv2.bitwise_or(
                     combined_mask,
@@ -72,11 +75,14 @@ class ColorDetector:
                 self.kernel
             )
 
-            contours, _ = cv2.findContours(
+            # Kompatibilitas OpenCV 3 dan OpenCV 4.
+            contour_result = cv2.findContours(
                 combined_mask.copy(),
                 cv2.RETR_EXTERNAL,
                 cv2.CHAIN_APPROX_SIMPLE
             )
+
+            contours = contour_result[-2]
 
             for contour in contours:
 
@@ -145,7 +151,9 @@ class ColorDetector:
             )
 
             label = "{} ({}, {})".format(
-                color_name, cx, cy
+                color_name,
+                cx,
+                cy
             )
 
             cv2.putText(
