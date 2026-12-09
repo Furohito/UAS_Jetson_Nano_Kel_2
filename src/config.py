@@ -6,30 +6,57 @@ Target kompatibilitas: Python 3.6.9+
 
 from pathlib import Path
 
-# Root folder proyek UAS_AI_ROBOTICS
+
+# ============================================================
+# PATH PROYEK DAN KALIBRASI
+# ============================================================
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# Lokasi file hasil kalibrasi stereo versi (3)
 CALIBRATION_FILE = (
     PROJECT_ROOT / "calibration" / "stereo_calibration.npz"
 )
 
-# Resolusi sesuai hasil kalibrasi versi (3)
+
+# ============================================================
+# KONFIGURASI RESOLUSI KAMERA
+# ============================================================
+
 IMAGE_WIDTH = 1280
 IMAGE_HEIGHT = 720
 IMAGE_SIZE = (IMAGE_WIDTH, IMAGE_HEIGHT)
 
-# Konfigurasi kamera Jetson Nano
+
+# ============================================================
+# KONFIGURASI STEREO CAMERA - JETSON NANO
+# ============================================================
+
 CAMERA_LEFT_ID = 0
 CAMERA_RIGHT_ID = 1
+
 CAMERA_FPS = 30
 CAMERA_FLIP_METHOD = 2
+MAX_PAIR_SKEW_MS = 25
+DISPLAY_WIDTH_PER_CAMERA = 640
+FPS_INTERVAL_S = 1.0
+DEPTH_INTERVAL_S = 0.25
+DEPTH_MAX_AGE_S = 1.5
+ORB_FEATURES = 450
+SELECTION_SIZE = 112
+SEARCH_MARGIN = 64
+MIN_MATCHES = 10
+MATCH_RATIO = 0.75
+SGBM_BLOCK_SIZE = 5
+SGBM_OPTIONS = dict(disp12MaxDiff=1, uniquenessRatio=10,
+                    speckleWindowSize=100, speckleRange=2)
 
-# Pengaturan deteksi objek
+
+# ============================================================
+# KONFIGURASI COMPUTER VISION
+# ============================================================
+
 MIN_CONTOUR_AREA = 500
 
-# Rentang HSV awal untuk tiga target warna
-# Nilai dapat disesuaikan berdasarkan pencahayaan.
 HSV_RANGES = {
     "RED": [
         ((0, 100, 70), (10, 255, 255)),
@@ -45,6 +72,30 @@ HSV_RANGES = {
     ]
 }
 
-# Keamanan aktuator: nonaktif selama pengembangan
-ENABLE_SERVO = False
+
+# ============================================================
+# BATAS PENGUKURAN JARAK
+# ============================================================
+
+MIN_DEPTH_M = 0.30
+MAX_DEPTH_M = 1.00
+
+
+# ============================================================
+# KONFIGURASI AKTUATOR
+# ============================================================
+
+# Tetap False selama pengujian kamera dan computer vision.
+ENABLE_SERVO = True
 ENABLE_LASER = False
+
+# Pin fisik BOARD. Balik arah menjadi -1 jika gerakan menjauhi objek.
+SERVO_PAN_PIN = 32
+SERVO_TILT_PIN = 33
+SERVO_PAN_DIRECTION = 1
+SERVO_TILT_DIRECTION = 1
+SERVO_MIN_ANGLE = 45.0
+SERVO_MAX_ANGLE = 135.0
+SERVO_DEADBAND = 0.08
+SERVO_STEP_DEGREES = 2.0
+SERVO_INTERVAL_S = 0.1
