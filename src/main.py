@@ -1,505 +1,190 @@
-
-"""
-============================================================
-MAIN PROGRAM - UAS AI FOR ROBOTICS
-============================================================
-
-Deskripsi:
-    Program utama untuk mengintegrasikan sistem Stereo Vision,
-    Color Detection, Depth Estimation, Servo Pan-Tilt, dan Laser.
-
-Fitur:
-    1. Mengambil gambar dari dua kamera IMX219.
-    2. Melakukan stereo rectification.
-    3. Mendeteksi tiga warna target: RED, GREEN, dan BLUE.
-    4. Mengestimasi koordinat XYZ menggunakan Stereo Vision.
-    5. Mengubah koordinat XYZ menjadi sudut pan dan tilt.
-    6. Menggerakkan dua servo SG90.
-    7. Mengaktifkan laser jika target memiliki koordinat valid.
-    8. Menampilkan hasil deteksi dan FPS secara real-time.
-
-WIRING JETSON NANO (BOARD):
-    Kamera:
-        Left  -> CSI Camera 0
-        Right -> CSI Camera 1
-
-    Servo Pan (SG90):
-        Signal -> Pin 33
-        VCC    -> External 5V
-        GND    -> GND Jetson
-
-    Servo Tilt (SG90):
-        Signal -> Pin 32
-        VCC    -> External 5V
-        GND    -> GND Jetson
-
-    Laser Module:
-        IN     -> Pin 15
-        VCC    -> External supply sesuai spesifikasi
-        GND    -> GND bersama
-
-Catatan:
-    - Servo dan laser dikendalikan melalui Jetson.GPIO.
-    - Gunakan driver transistor/MOSFET yang sesuai untuk laser.
-    - Jangan menghubungkan servo atau laser langsung ke GPIO
-      untuk mengambil daya.
-    - Laser tidak boleh diarahkan ke mata manusia atau hewan.
-    - ENABLE_SERVO dan ENABLE_LASER di config.py secara
-      default harus False sebelum pengujian perangkat keras.
-
-============================================================
-"""
+"""Tampilan stereo interaktif. Jalankan dari root dengan python3 -m src.main."""
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
-import time
-import math
+import numpy as np
 
-from src.config import ENABLE_SERVO, ENABLE_LASER
-
-from src.vision.stereo_camera import StereoCamera
+from src import config
+from src.laser.servo_control import ServoController
+from src.laser.servo_tracking import ServoTracker
 from src.vision.detect_color import ColorDetector
 from src.vision.measure_depth import StereoDepthEstimator
-
-from src.laser.coordinate_mapping import CoordinateMapper
-from src.laser.servo_control import ServoController
-from src.laser.laser_control import LaserController
+from src.vision.object_tracker import ObjectTracker
 
 
-# ==========================================================
-# SYSTEM CONFIGURATION
-# ==========================================================
-
-WINDOW_NAME = "UAS AI FOR ROBOTICS"
-
-# Aktuator laser membutuhkan servo untuk mengarahkan target.
-if ENABLE_LASER and not ENABLE_SERVO:
-    raise RuntimeError(
-        "ENABLE_SERVO harus True jika ENABLE_LASER diaktifkan."
-    )
+WINDOW = "UAS AI for Robotics"
 
 
-# ==========================================================
-# TARGET VALIDATION
-# ==========================================================
-
-def validate_xyz(xyz):
-    """
-    Memastikan koordinat XYZ valid sebelum digunakan.
-
-    Koordinat harus:
-        - Tidak None.
-        - Memiliki X, Y, Z.
-        - Memiliki nilai numerik dan finite.
-        - Memiliki Z positif.
-    """
-
-    if xyz is None:
-        return False
-
-    try:
-        x = float(xyz["X"])
-        y = float(xyz["Y"])
-        z = float(xyz["Z"])
-
-        return (
-            math.isfinite(x)
-            and math.isfinite(y)
-            and math.isfinite(z)
-            and z > 0
-        )
-
-    except (KeyError, TypeError, ValueError):
-        return False
+def measure(estimator, left, right, box, color=None):
+    # Simpan pasangan dan ROI dari frame yang sama di dalam pekerjaan ini.
+    if color:
+        return estimator.measure_color_pair(left, right, box, color)
+    x, y, w, h = box
+    center = (x + w//4, y + h//4, w//2, h//2)
+    result = estimator.compute_rectified(left, right)
+    xyz = estimator.estimate_region(result, center)
+    roi = center
+    rx, ry, rw, rh = roi
+    valid = result["valid_mask"][ry:ry+rh, rx:rx+rw]
+    count = np.count_nonzero(valid)
+    if xyz is not None:
+        disparity = result["disparity"][ry:ry+rh, rx:rx+rw][valid]
+        return xyz, "SGBM {:.1f}px {}/{}px".format(np.median(disparity), count, valid.size)
+    return None, "SGBM {}/{}px valid".format(count, valid.size)
 
 
-# ==========================================================
-# DRAW DETECTION
-# ==========================================================
+class StereoView:
+    def __init__(self):
+        self.tracker = ObjectTracker()
+        self.detector = ColorDetector()
+        self.gray = None
+        self.color = "-"
+        self.size = None
 
-def draw_detections(frame, detections, selected_target=None):
-    """Menggambar bounding box dan informasi target."""
+    def mouse(self, event, x, y, flags, param):
+        if event == cv2.EVENT_RBUTTONDOWN:
+            self.tracker.reset()
+        if event != cv2.EVENT_LBUTTONDOWN or self.gray is None:
+            return
+        w, h = self.size
+        if 0 <= x < w and 0 <= y < h:
+            x = x * self.gray.shape[1] // w
+            y = y * self.gray.shape[0] // h
+            if self.tracker.select_object(self.gray, x, y, self.left):
+                if self.tracker.color:
+                    self.color = self.tracker.color
+                    return
+                bx, by, bw, bh = self.tracker.box
+                colors = self.detector.detect(self.left[by:by+bh, bx:bx+bw])
+                self.color = max(colors, key=lambda c: c["area"])["color"] if colors else "-"
 
-    output = frame.copy()
-
-    for detection in detections:
-        x, y, w, h = detection["bbox"]
-        color_name = detection["color"]
-
-        color_map = {
-            "RED": (0, 0, 255),
-            "GREEN": (0, 255, 0),
-            "BLUE": (255, 0, 0)
-        }
-
-        color = color_map.get(color_name, (255, 255, 255))
-
-        cv2.rectangle(
-            output,
-            (x, y),
-            (x + w, y + h),
-            color,
-            2
-        )
-
-        cv2.putText(
-            output,
-            color_name,
-            (x, max(y - 10, 20)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            color,
-            2
-        )
-
-    if selected_target is not None:
-        x, y, w, h = selected_target["bbox"]
-        xyz = selected_target["xyz"]
-
-        cv2.putText(
-            output,
-            "X:{:.2f} Y:{:.2f} Z:{:.2f}m".format(
-                xyz["X"], xyz["Y"], xyz["Z"]
-            ),
-            (x, min(y + h + 25, output.shape[0] - 5)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.5,
-            (0, 255, 255),
-            2
-        )
-
-    return output
-
-
-# ==========================================================
-# TARGET PROCESSING
-# ==========================================================
-
-def process_stereo_pair(
-    left_frame,
-    right_frame,
-    detector,
-    depth_estimator,
-    coordinate_mapper
-):
-    """
-    Memproses satu pasang gambar stereo.
-
-    Return:
-        left_output  : Gambar dengan informasi deteksi.
-        right_rect   : Gambar kanan hasil rectification.
-        target       : Target valid dengan XYZ dan sudut servo.
-        detections   : Semua hasil deteksi warna.
-    """
-
-    # 1. Stereo rectification dan depth estimation.
-    depth_result = depth_estimator.compute(
-        left_frame,
-        right_frame
-    )
-
-    left_rect = depth_result["left_rectified"]
-    right_rect = depth_result["right_rectified"]
-
-    # 2. Color detection pada gambar kiri yang sudah rectified.
-    detections = detector.detect(left_rect)
-
-    valid_targets = []
-
-    # 3. Mengestimasi XYZ untuk setiap bounding box.
-    for detection in detections:
-
-        bbox = detection["bbox"]
-
-        xyz = depth_estimator.estimate_region(
-            depth_result,
-            bbox
-        )
-
-        if not validate_xyz(xyz):
-            continue
-
-        # 4. Mengubah XYZ menjadi sudut servo.
-        angles = coordinate_mapper.map_xyz(
-            xyz["X"],
-            xyz["Y"],
-            xyz["Z"]
-        )
-
-        valid_targets.append({
-            "color": detection["color"],
-            "bbox": bbox,
-            "xyz": xyz,
-            "angles": angles,
-            "area": detection["area"]
-        })
-
-    # 5. Memilih target valid dengan area terbesar.
-    selected_target = None
-
-    if valid_targets:
-        selected_target = max(
-            valid_targets,
-            key=lambda item: item["area"]
-        )
-
-    left_output = draw_detections(
-        left_rect,
-        detections,
-        selected_target
-    )
-
-    return (
-        left_output,
-        right_rect,
-        selected_target,
-        detections
-    )
+    def show(self, left, gray, box, distance, coordinates, rates, diagnostics):
+        self.left, self.gray = left, gray
+        width = config.DISPLAY_WIDTH_PER_CAMERA
+        self.size = (width, width * left.shape[0] // left.shape[1])
+        panel = cv2.resize(left, self.size, interpolation=cv2.INTER_AREA)
+        if box is not None:
+            x, y, w, h = box
+            sx, sy = width / left.shape[1], self.size[1] / left.shape[0]
+            cv2.rectangle(panel, (int(x*sx), int(y*sy)),
+                          (int((x+w)*sx), int((y+h)*sy)), (0, 255, 0), 2)
+            cv2.circle(panel, (int((x+w/2)*sx), int((y+h/2)*sy)), 3, (0, 255, 0), -1)
+            labels = ["JARAK: " + distance, coordinates]
+            label_y = int((y+h)*sy) + 18
+            if label_y + 18 >= self.size[1] - 4:
+                label_y = max(16, int(y*sy) - 24)
+            for i, label in enumerate(labels):
+                label_width = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)[0][0]
+                label_x = max(2, min(int(x*sx), width - label_width - 3))
+                pos = (label_x, label_y + 18*i)
+                cv2.putText(panel, label, pos,
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
+                cv2.putText(panel, label, pos,
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        canvas = panel
+        method = "HSV COLOR" if self.tracker.color else "ORB FEATURE MATCHING"
+        lines = ["CAM: L+R OK | METHOD: " + method,
+                 "TRACKING: {} | COLOR (selection): {}".format(
+                     self.tracker.state, self.color if box else "-"),
+                 "DISTANCE: " + distance, diagnostics, rates, self.tracker.message]
+        for i, text in enumerate(lines):
+            pos = (8, 20 + 21*i)
+            cv2.putText(canvas, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
+            cv2.putText(canvas, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        cv2.imshow(WINDOW, canvas)
 
 
-# ==========================================================
-# MAIN APPLICATION
-# ==========================================================
+def run(camera, estimator, worker, servo_tracker=None):
+    view = StereoView()
+    cv2.namedWindow(WINDOW, cv2.WINDOW_AUTOSIZE)
+    cv2.setMouseCallback(WINDOW, view.mouse)
+    future = None
+    sample = None
+    next_depth = 0
+    counts = dict.fromkeys(("cam", "track", "depth", "display", "loop"), 0)
+    rates = "FPS: measuring..."
+    start = time.monotonic()
+    while True:
+        frames = camera.read()
+        stamp = time.monotonic()
+        counts["cam"] += 1
+        left, right = estimator.rectify(*frames)
+        gray = cv2.cvtColor(left, cv2.COLOR_BGR2GRAY)
+        tracker = view.tracker
+        if tracker.state != "IDLE":
+            counts["track"] += 1
+        box = tracker.update(gray, left)
+        if servo_tracker is not None:
+            servo_tracker.update(
+                box if tracker.state == "LOCKED" and view.color != "-" else None,
+                left.shape[1], left.shape[0], stamp
+            )
+        if future is not None and future.done():
+            sample = (generation, measured_at, future.result())
+            counts["depth"] += 1
+            future = None
+        if box and future is None and stamp >= next_depth:
+            generation, measured_at = tracker.generation, stamp
+            future = worker.submit(measure, estimator, left, right, box, tracker.color)
+            next_depth = stamp + config.DEPTH_INTERVAL_S
+        distance = "N/A (menunggu depth)" if box else "N/A (target belum terkunci)"
+        coordinates = "XYZ: N/A"
+        diagnostics = "XYZ: N/A | DEPTH: N/A"
+        if box and sample and sample[0] == tracker.generation:
+            age = time.monotonic() - sample[1]
+            xyz, quality = sample[2]
+            if age > config.DEPTH_MAX_AGE_S:
+                distance = "N/A (hasil stereo terlambat: {:.1f} s)".format(age)
+            elif xyz is None:
+                distance = "N/A"
+                diagnostics = "DEPTH: " + quality
+            else:
+                distance = "{:.1f} cm ({:.2f} s ago)".format(xyz["Z"] * 100, age)
+                coordinates = "XYZ: {:.2f}, {:.2f}, {:.2f} m".format(
+                    xyz["X"], xyz["Y"], xyz["Z"])
+                diagnostics = "XYZ: {:.2f}, {:.2f}, {:.2f} m | {}".format(
+                    xyz["X"], xyz["Y"], xyz["Z"], quality)
+        view.show(left, gray, box, distance, coordinates, rates, diagnostics)
+        key = cv2.waitKey(1) & 0xff
+        if key in (ord("q"), ord("Q")):
+            break
+        if key in (ord("r"), ord("R")):
+            tracker.reset()
+        counts["display"] += 1
+        counts["loop"] += 1
+        now = time.monotonic()
+        if now - start >= config.FPS_INTERVAL_S:
+            rates = "FPS " + "  ".join("{}:{:.1f}".format(k, counts[k] / (now-start))
+                                       for k in ("cam", "track", "depth", "display", "loop"))
+            counts = dict.fromkeys(counts, 0)
+            start = now
+
 
 def main():
+    from src.vision.stereo_camera import StereoCamera
 
-    print("=" * 55)
-    print(" UAS AI FOR ROBOTICS - STEREO VISION SYSTEM")
-    print("=" * 55)
-
-    print("[CONFIG] Servo enabled :", ENABLE_SERVO)
-    print("[CONFIG] Laser enabled :", ENABLE_LASER)
-
-    camera = StereoCamera()
-    detector = ColorDetector()
-    depth_estimator = StereoDepthEstimator()
-    coordinate_mapper = CoordinateMapper()
-
-    servo = None
-    laser = None
-
-    camera_opened = False
-    servo_initialized = False
-    laser_initialized = False
-
-    previous_time = time.time()
-
+    if config.ENABLE_LASER:
+        raise RuntimeError("Laser belum diintegrasikan dan harus tetap nonaktif.")
+    estimator = StereoDepthEstimator()
+    estimator.enable_cuda_rectification()
     try:
-
-        # --------------------------------------------------
-        # INITIALIZE CAMERA
-        # --------------------------------------------------
-
-        print("[SYSTEM] Initializing stereo camera...")
-
-        if not camera.open():
-            raise RuntimeError("Gagal membuka stereo camera.")
-
-        camera_opened = True
-
-        print("[SYSTEM] Stereo camera ready.")
-
-        # --------------------------------------------------
-        # INITIALIZE SERVO
-        # --------------------------------------------------
-
-        if ENABLE_SERVO:
-
-            print("[SYSTEM] Initializing servo...")
-
-            servo = ServoController(
-                pan_pin=33,
-                tilt_pin=32
-            )
-
-            servo.initialize()
-            servo_initialized = True
-
-            servo.center()
-
-            print("[SYSTEM] Servo ready.")
-
-        # --------------------------------------------------
-        # INITIALIZE LASER
-        # --------------------------------------------------
-
-        if ENABLE_LASER:
-
-            print("[SYSTEM] Initializing laser...")
-
-            laser = LaserController(
-                laser_pin=15,
-                active_high=True
-            )
-
-            laser.initialize()
-            laser_initialized = True
-            laser.laser_off()
-
-            print("[SYSTEM] Laser ready.")
-
-        print("[SYSTEM] Starting main loop...")
-        print("[SYSTEM] Press Q to exit.")
-
-        # --------------------------------------------------
-        # MAIN LOOP
-        # --------------------------------------------------
-
-        while True:
-
-            # Ambil frame kiri dan kanan.
-            frames = camera.read()
-
-            if frames is None:
-                print("[WARNING] Camera frame unavailable.")
-                if laser_initialized:
-                    laser.laser_off()
-                continue
-
-            left_frame, right_frame = frames
-
-            if left_frame is None or right_frame is None:
-                if laser_initialized:
-                    laser.laser_off()
-                continue
-
-            # Proses vision.
-            (
-                left_output,
-                right_rect,
-                target,
-                detections
-            ) = process_stereo_pair(
-                left_frame,
-                right_frame,
-                detector,
-                depth_estimator,
-                coordinate_mapper
-            )
-
-            # --------------------------------------------------
-            # SERVO AND LASER CONTROL
-            # --------------------------------------------------
-
-            if target is not None:
-
-                xyz = target["xyz"]
-                angles = target["angles"]
-
-                print(
-                    "[TARGET] {} | XYZ: ({:.3f}, {:.3f}, {:.3f}) m"
-                    .format(
-                        target["color"],
-                        xyz["X"],
-                        xyz["Y"],
-                        xyz["Z"]
-                    )
-                )
-
-                print(
-                    "[SERVO] Pan: {:.2f} | Tilt: {:.2f}"
-                    .format(
-                        angles["pan"],
-                        angles["tilt"]
-                    )
-                )
-
-                # Gerakkan servo jika diaktifkan.
-                if servo_initialized:
-
-                    servo.move(
-                        angles["pan"],
-                        angles["tilt"]
-                    )
-
-                # Aktifkan laser hanya jika servo dan target valid.
-                if laser_initialized and servo_initialized:
-
-                    laser.laser_on(target_valid=True)
-
+        with StereoCamera() as camera, ThreadPoolExecutor(max_workers=1) as worker:
+            if config.ENABLE_SERVO:
+                # 1.0–2.0 ms pada 45–135 derajat sesuai rumus 2.5 + angle/18.
+                with ServoController(
+                    pan_pin=config.SERVO_PAN_PIN, tilt_pin=config.SERVO_TILT_PIN,
+                    min_angle=config.SERVO_MIN_ANGLE, max_angle=config.SERVO_MAX_ANGLE,
+                    min_pulse_ms=0.5 + config.SERVO_MIN_ANGLE / 90.0,
+                    max_pulse_ms=0.5 + config.SERVO_MAX_ANGLE / 90.0
+                ) as servo:
+                    run(camera, estimator, worker, ServoTracker(servo))
             else:
-
-                # Tidak ada target valid.
-                if laser_initialized:
-                    laser.laser_off()
-
-            # --------------------------------------------------
-            # FPS CALCULATION
-            # --------------------------------------------------
-
-            current_time = time.time()
-
-            elapsed = current_time - previous_time
-            fps = 1.0 / elapsed if elapsed > 0 else 0.0
-
-            previous_time = current_time
-
-            cv2.putText(
-                left_output,
-                "FPS: {:.2f}".format(fps),
-                (20, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (0, 255, 255),
-                2
-            )
-
-            status = (
-                "TARGET VALID"
-                if target is not None
-                else "NO VALID TARGET"
-            )
-
-            cv2.putText(
-                left_output,
-                status,
-                (20, 60),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (0, 255, 0) if target else (0, 0, 255),
-                2
-            )
-
-            # --------------------------------------------------
-            # DISPLAY
-            # --------------------------------------------------
-
-            cv2.imshow("LEFT - DETECTION", left_output)
-            cv2.imshow("RIGHT - RECTIFIED", right_rect)
-
-            key = cv2.waitKey(1) & 0xFF
-
-            if key == ord("q"):
-                break
-
+                run(camera, estimator, worker)
     except KeyboardInterrupt:
-
-        print("\n[SYSTEM] Interrupted by user.")
-
-    except Exception as error:
-
-        print("[ERROR] {}".format(error))
-
+        pass
     finally:
-
-        # --------------------------------------------------
-        # SAFE SHUTDOWN
-        # --------------------------------------------------
-
-        print("[SYSTEM] Shutting down...")
-
-        if laser_initialized:
-            laser.close()
-
-        if servo_initialized:
-            servo.center()
-            servo.close()
-
-        if camera_opened:
-            camera.release()
-
         cv2.destroyAllWindows()
-
-        print("[SYSTEM] Shutdown complete.")
 
 
 if __name__ == "__main__":

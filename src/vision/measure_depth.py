@@ -20,8 +20,11 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from src.vision.detect_color import ColorDetector
+from src.vision.triangulation import Triangulator
 
 from src.config import (
+    MIN_DEPTH_M, MAX_DEPTH_M, SGBM_BLOCK_SIZE, SGBM_OPTIONS, HSV_RANGES,
     CALIBRATION_FILE,
     IMAGE_WIDTH,
     IMAGE_HEIGHT
@@ -34,9 +37,15 @@ class StereoDepthEstimator:
         self,
         calibration_file=None,
         num_disparities=None,
+<<<<<<< HEAD
+        block_size=SGBM_BLOCK_SIZE,
+        min_depth_m=MIN_DEPTH_M,
+        max_depth_m=MAX_DEPTH_M
+=======
         block_size=5,
         min_depth_m=0.30,
         max_depth_m=1.00
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
     ):
         self.calibration_file = Path(
             calibration_file or CALIBRATION_FILE
@@ -68,8 +77,30 @@ class StereoDepthEstimator:
         self.requested_num_disparities = num_disparities
 
         self._load_calibration()
+<<<<<<< HEAD
+        self.color_detector = ColorDetector()
+        self.triangulator = Triangulator(self.Q)
+=======
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         self._configure_disparity_range()
         self._create_matcher()
+        self.gpu_maps = None
+
+    def enable_cuda_rectification(self):
+        """Unggah peta sekali; build tanpa binding remap tetap memakai CPU."""
+        try:
+            count = cv2.cuda.getCudaEnabledDeviceCount()
+            print("[OpenCV] {} | CUDA devices: {}".format(cv2.__version__, count))
+            if count > 0 and hasattr(cv2.cuda, "remap"):
+                maps = []
+                for image_map in (self.map_left_x, self.map_left_y,
+                                  self.map_right_x, self.map_right_y):
+                    gpu_map = cv2.cuda_GpuMat()
+                    gpu_map.upload(image_map)
+                    maps.append(gpu_map)
+                self.gpu_maps = maps
+        except (AttributeError, TypeError, cv2.error) as error:
+            print("[CUDA] CPU fallback:", error)
 
     def _load_calibration(self):
         """Memuat rectification maps dan matriks Q."""
@@ -257,11 +288,16 @@ class StereoDepthEstimator:
             blockSize=window_size,
             P1=8 * window_size ** 2,
             P2=32 * window_size ** 2,
+<<<<<<< HEAD
+            mode=getattr(cv2, "STEREO_SGBM_MODE_SGBM_3WAY", 0),
+            **SGBM_OPTIONS
+=======
             disp12MaxDiff=1,
             uniquenessRatio=10,
             speckleWindowSize=100,
             speckleRange=2,
             mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         )
 
     def rectify(self, left_image, right_image):
@@ -287,6 +323,20 @@ class StereoDepthEstimator:
                     IMAGE_HEIGHT
                 )
             )
+
+        if self.gpu_maps is not None:
+            try:
+                output = []
+                source = cv2.cuda_GpuMat()
+                for image, index in ((left_image, 0), (right_image, 2)):
+                    source.upload(image)
+                    mapped = cv2.cuda.remap(source, self.gpu_maps[index],
+                                            self.gpu_maps[index+1], cv2.INTER_LINEAR)
+                    output.append(mapped.download())
+                return tuple(output)
+            except (AttributeError, TypeError, cv2.error) as error:
+                print("[CUDA] remap gagal; kembali ke CPU:", error)
+                self.gpu_maps = None
 
         left_rectified = cv2.remap(
             left_image,
@@ -321,6 +371,105 @@ class StereoDepthEstimator:
             left_image,
             right_image
         )
+        return self.compute_rectified(left_rectified, right_rectified)
+
+    def measure_color_pair(self, left, right, box, color):
+        xyz, reason = self._measure_silhouette(left, right, box, color)
+        if xyz is not None or reason == "pasangan warna ambigu":
+            return xyz, reason
+
+        # Siluet bisa terpotong atau berbeda antar kamera. Coba disparity
+        # SGBM asli, tetapi hitung hanya piksel target yang didukung kedua mata.
+        result = self.compute_rectified(left, right)
+        x, y, w, h = box
+        valid = result["valid_mask"][y:y+h, x:x+w]
+        rows, cols = np.nonzero(valid)
+        if rows.size:
+            disparity = result["disparity"][y+rows, x+cols]
+            right_x = x + cols - np.rint(disparity).astype(np.int32)
+            inside = (right_x >= 0) & (right_x < right.shape[1])
+            rows, cols, right_x = rows[inside], cols[inside], right_x[inside]
+            valid[:] = False
+            if rows.size:
+                # cvtColor menerima gambar N x 1 x 3.
+                def same_color(pixels):
+                    hsv = cv2.cvtColor(pixels[:, None, :], cv2.COLOR_BGR2HSV)
+                    mask = np.zeros(hsv.shape[:2], np.uint8)
+                    for low, high in HSV_RANGES[color]:
+                        mask |= cv2.inRange(hsv, low, high)
+                    return mask[:, 0] != 0
+
+                valid[rows, cols] = (same_color(left[y+rows, x+cols]) &
+                                     same_color(right[y+rows, right_x]))
+        xyz = self.estimate_region(result, box)
+        count = np.count_nonzero(valid)
+        if xyz is not None:
+            disparity_values = result["disparity"][y:y+h, x:x+w][valid]
+            return xyz, "SGBM {:.1f}px {}/{}px".format(
+                np.median(disparity_values), count, valid.size)
+        return None, "{}; SGBM {}/{}px".format(reason, count, valid.size)
+
+    def _measure_silhouette(self, left, right, box, color):
+        """Ukur disparity siluet objek polos pada pasangan yang sudah rectified."""
+        x, y, w, h = box
+        # Padding membedakan tepi objek dari tepi ROI yang memotong objek.
+        pad = max(16, int(0.2 * max(w, h)))
+        top = max(0, y - pad)
+        bottom = min(left.shape[0], y + h + pad)
+
+        def components(frame, start, end):
+            patch = frame[top:bottom, start:end]
+            found = []
+            for item in self.color_detector.detect(patch):
+                if item["color"] != color:
+                    continue
+                bx, by, bw, bh = item["bbox"]
+                if bx == 0 or by == 0 or bx+bw == patch.shape[1] or by+bh == patch.shape[0]:
+                    continue
+                contour = item["contour"]
+                moments = cv2.moments(contour)
+                cx = start + moments["m10"] / moments["m00"]
+                cy = top + moments["m01"] / moments["m00"]
+                found.append((bx+start, by+top, bw, bh, cx, cy, contour))
+            return found
+
+        left_items = components(left, max(0, x-pad), min(left.shape[1], x+w+pad))
+        selected = []
+        for item in left_items:
+            bx, by, bw, bh = item[:4]
+            overlap_w = max(0, min(x+w, bx+bw) - max(x, bx))
+            overlap_h = max(0, min(y+h, by+bh) - max(y, by))
+            overlap = overlap_w * overlap_h
+            if overlap >= 0.65 * (w*h + bw*bh - overlap):
+                selected.append(item)
+        if len(selected) != 1:
+            return None, "siluet kiri tidak utuh"
+        x, y, w, h, cx, cy, contour = selected[0]
+        start = max(0, x - self.min_disparity - self.num_disparities - pad)
+        end = min(right.shape[1], x+w - self.min_disparity + pad)
+        if end <= start:
+            return None, "di luar area stereo"
+        matches = []
+        for bx, by, bw, bh, rx, ry, other in components(right, start, end):
+            disparity = cx - rx
+            if not self.expected_far_disparity <= disparity <= self.expected_near_disparity:
+                continue
+            if abs(cy-ry) > min(10, max(4, 0.08*h)) or abs(h-bh) > max(5, 0.15*h):
+                continue
+            # Tepi kiri, pusat massa dan tepi kanan harus mendukung disparity serupa.
+            edges = (x-bx, disparity, x+w-bx-bw)
+            if np.ptp(edges) > max(4, 0.08*w):
+                continue
+            if cv2.matchShapes(contour, other, getattr(cv2, "CONTOURS_MATCH_I1", 1), 0) > 0.15:
+                continue
+            matches.append(disparity)
+        if len(matches) != 1:
+            return None, "pasangan warna ambigu" if matches else "tidak ada pasangan stereo valid"
+        return (self.triangulator.reproject_point(cx, cy, matches[0]),
+                "siluet {:.1f}px".format(matches[0]))
+
+    def compute_rectified(self, left_rectified, right_rectified):
+        """Kedua gambar berasal dari satu pemanggilan rectify()."""
 
         left_gray = cv2.cvtColor(
             left_rectified,

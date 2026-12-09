@@ -102,6 +102,7 @@ class ColorDetector:
                     "bbox": (x, y, w, h),
                     "centroid": (center_x, center_y),
                     "area": float(area),
+                    "contour": contour,
                     "mask": combined_mask
                 }
 

@@ -15,7 +15,11 @@ Kamera:
 """
 
 import time
+<<<<<<< HEAD
+from src import config
+=======
 import cv2
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
 import numpy as np
 import gi
 
@@ -28,12 +32,12 @@ class StereoCamera:
 
     def __init__(
         self,
-        width=1280,
-        height=720,
-        framerate=30,
-        flip_method=2,
-        left_sensor_id=0,
-        right_sensor_id=1
+        width=config.IMAGE_WIDTH,
+        height=config.IMAGE_HEIGHT,
+        framerate=config.CAMERA_FPS,
+        flip_method=config.CAMERA_FLIP_METHOD,
+        left_sensor_id=config.CAMERA_LEFT_ID,
+        right_sensor_id=config.CAMERA_RIGHT_ID
     ):
         self.width = width
         self.height = height
@@ -134,12 +138,20 @@ class StereoCamera:
             )
 
         # Tunggu frame pertama maksimal 10 detik.
+<<<<<<< HEAD
+        try:
+            sample = self._pull_sample(pipeline, sink, sensor_id, timeout=10.0)
+        except BaseException:
+            self._stop_pipeline(pipeline)
+            raise
+=======
         sample = self._pull_sample(
             pipeline,
             sink,
             sensor_id,
             timeout=10.0
         )
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
 
         print(
             "[CAMERA] Sensor-id={} berhasil dibuka.".format(
@@ -213,6 +225,15 @@ class StereoCamera:
         Memeriksa pesan error GStreamer selama menunggu frame.
         """
 
+<<<<<<< HEAD
+        deadline = time.monotonic() + timeout
+        bus = pipeline.get_bus()
+
+        while time.monotonic() < deadline:
+
+            message = bus.timed_pop_filtered(
+                0,
+=======
         deadline = time.time() + timeout
         bus = pipeline.get_bus()
 
@@ -220,6 +241,7 @@ class StereoCamera:
 
             message = bus.timed_pop_filtered(
                 100 * Gst.MSECOND,
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
                 Gst.MessageType.ERROR
             )
 
@@ -381,6 +403,26 @@ class StereoCamera:
                 timeout=5.0
             )
 
+<<<<<<< HEAD
+        # PTS relatif terhadap pipeline masing-masing. Konversi ke waktu
+        # clock GStreamer bersama sebelum membandingkan kedua exposure.
+        deadline = time.monotonic() + 2
+        while True:
+            left_time = self._timestamp(self.left_pipeline, left_sample)
+            right_time = self._timestamp(self.right_pipeline, right_sample)
+            if abs(left_time - right_time) <= config.MAX_PAIR_SKEW_MS * Gst.MSECOND:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Timestamp kedua kamera tidak berpasangan.")
+            if left_time < right_time:
+                left_sample = self._pull_sample(self.left_pipeline, self.left_sink,
+                                                self.left_sensor_id, timeout=1.0)
+            else:
+                right_sample = self._pull_sample(self.right_pipeline, self.right_sink,
+                                                 self.right_sensor_id, timeout=1.0)
+
+=======
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         left_frame = self._sample_to_bgr(
             left_sample
         )
@@ -391,6 +433,19 @@ class StereoCamera:
 
         return left_frame, right_frame
 
+<<<<<<< HEAD
+    @staticmethod
+    def _timestamp(pipeline, sample):
+        pts = sample.get_buffer().pts
+        if pts == Gst.CLOCK_TIME_NONE:
+            raise RuntimeError("Kamera tidak memberikan timestamp PTS.")
+        running = sample.get_segment().to_running_time(Gst.Format.TIME, pts)
+        if running == Gst.CLOCK_TIME_NONE:
+            raise RuntimeError("Timestamp frame di luar segmen GStreamer.")
+        return pipeline.get_base_time() + running
+
+=======
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
     # ========================================================
     # RELEASE CAMERA
     # ========================================================
