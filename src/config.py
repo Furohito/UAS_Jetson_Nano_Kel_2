@@ -55,6 +55,14 @@ SGBM_OPTIONS = dict(disp12MaxDiff=1, uniquenessRatio=10,
 # KONFIGURASI COMPUTER VISION
 # ============================================================
 
+<<<<<<< HEAD
+=======
+
+# ============================================================
+# KONFIGURASI COMPUTER VISION
+# ============================================================
+
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
 MIN_CONTOUR_AREA = 500
 
 HSV_RANGES = {
@@ -86,7 +94,11 @@ MAX_DEPTH_M = 1.00
 # ============================================================
 
 # Tetap False selama pengujian kamera dan computer vision.
+<<<<<<< HEAD
 ENABLE_SERVO = True
+=======
+ENABLE_SERVO = False
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
 ENABLE_LASER = False
 
 # Pin fisik BOARD. Balik arah menjadi -1 jika gerakan menjauhi objek.

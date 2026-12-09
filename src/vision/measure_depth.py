@@ -37,9 +37,15 @@ class StereoDepthEstimator:
         self,
         calibration_file=None,
         num_disparities=None,
+<<<<<<< HEAD
         block_size=SGBM_BLOCK_SIZE,
         min_depth_m=MIN_DEPTH_M,
         max_depth_m=MAX_DEPTH_M
+=======
+        block_size=5,
+        min_depth_m=0.30,
+        max_depth_m=1.00
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
     ):
         self.calibration_file = Path(
             calibration_file or CALIBRATION_FILE
@@ -71,8 +77,11 @@ class StereoDepthEstimator:
         self.requested_num_disparities = num_disparities
 
         self._load_calibration()
+<<<<<<< HEAD
         self.color_detector = ColorDetector()
         self.triangulator = Triangulator(self.Q)
+=======
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         self._configure_disparity_range()
         self._create_matcher()
         self.gpu_maps = None
@@ -279,8 +288,16 @@ class StereoDepthEstimator:
             blockSize=window_size,
             P1=8 * window_size ** 2,
             P2=32 * window_size ** 2,
+<<<<<<< HEAD
             mode=getattr(cv2, "STEREO_SGBM_MODE_SGBM_3WAY", 0),
             **SGBM_OPTIONS
+=======
+            disp12MaxDiff=1,
+            uniquenessRatio=10,
+            speckleWindowSize=100,
+            speckleRange=2,
+            mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY
+>>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         )
 
     def rectify(self, left_image, right_image):
