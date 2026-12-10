@@ -1,3 +1,16 @@
-python -m src.main
+Upload contoh StandardFirmata ke Arduino Uno melalui Arduino IDE terlebih dahulu.
+Instal di Jetson: python3 -m pip install "pyFirmata==1.1.0"
+Uji awal: set ENABLE_LASER = False di src/config.py, lalu:
+python3 -m src.main
 
-python -m unittest discover -s tests -p "test_*.py" -v
+Tes Firmata: python3 -m unittest discover -s tests -p "test_firmata_controller.py" -v
+Petunjuk lengkap dan keamanan: README.md dan docs/ARDUINO_INTEGRATION.md
+
+Catat hasil pengujian:
+1. Klik target sampai LOCKED dan jarak/XYZ tampil.
+   Klik SIMPAN CSV di kanan bawah preview untuk menyimpan tanpa terminal.
+   Kolom pengukuran manual tetap kosong.
+2. Klik jendela kamera, tekan S. Snapshot langsung tersimpan di
+   output/hasil_pengujian.csv; status ada di preview, tanpa input terminal.
+   Data manual seperti jarak aktual dan kena target perlu dilengkapi di CSV.
+3. Lihat ringkasan dan penilaian kriteria: python3 -m scripts.ringkasan_pengujian

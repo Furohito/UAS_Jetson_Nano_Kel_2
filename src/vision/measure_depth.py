@@ -37,15 +37,9 @@ class StereoDepthEstimator:
         self,
         calibration_file=None,
         num_disparities=None,
-<<<<<<< HEAD
         block_size=SGBM_BLOCK_SIZE,
         min_depth_m=MIN_DEPTH_M,
         max_depth_m=MAX_DEPTH_M
-=======
-        block_size=5,
-        min_depth_m=0.30,
-        max_depth_m=1.00
->>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
     ):
         self.calibration_file = Path(
             calibration_file or CALIBRATION_FILE
@@ -77,11 +71,8 @@ class StereoDepthEstimator:
         self.requested_num_disparities = num_disparities
 
         self._load_calibration()
-<<<<<<< HEAD
         self.color_detector = ColorDetector()
         self.triangulator = Triangulator(self.Q)
-=======
->>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         self._configure_disparity_range()
         self._create_matcher()
         self.gpu_maps = None
@@ -99,6 +90,9 @@ class StereoDepthEstimator:
                     gpu_map.upload(image_map)
                     maps.append(gpu_map)
                 self.gpu_maps = maps
+                print("[CUDA] Rectification: GPU; deteksi warna dan stereo SGBM: CPU")
+            else:
+                print("[CUDA] remap tidak tersedia; rectification, deteksi, dan SGBM memakai CPU")
         except (AttributeError, TypeError, cv2.error) as error:
             print("[CUDA] CPU fallback:", error)
 
@@ -288,34 +282,17 @@ class StereoDepthEstimator:
             blockSize=window_size,
             P1=8 * window_size ** 2,
             P2=32 * window_size ** 2,
-<<<<<<< HEAD
             mode=getattr(cv2, "STEREO_SGBM_MODE_SGBM_3WAY", 0),
             **SGBM_OPTIONS
-=======
-            disp12MaxDiff=1,
-            uniquenessRatio=10,
-            speckleWindowSize=100,
-            speckleRange=2,
-            mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY
->>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
         )
 
-    def rectify(self, left_image, right_image):
-        """Melakukan rectification pada kedua citra."""
-
-        if left_image is None or right_image is None:
-            raise ValueError("Citra kiri dan kanan tidak boleh None.")
-
-        if left_image.shape != right_image.shape:
-            raise ValueError(
-                "Ukuran citra kiri dan kanan harus sama."
-            )
-
-        if left_image.ndim != 3 or left_image.shape[2] != 3:
+    def _rectify_one(self, image, index):
+        """Rectification satu kamera dengan peta kalibrasi yang sama."""
+        if image is None:
+            raise ValueError("Citra kamera tidak boleh None.")
+        if image.ndim != 3 or image.shape[2] != 3:
             raise ValueError("Citra harus berformat BGR.")
-
-        height, width = left_image.shape[:2]
-
+        height, width = image.shape[:2]
         if (width, height) != self.image_size:
             raise ValueError(
                 "Ukuran citra harus {}x{}.".format(
@@ -326,33 +303,31 @@ class StereoDepthEstimator:
 
         if self.gpu_maps is not None:
             try:
-                output = []
                 source = cv2.cuda_GpuMat()
-                for image, index in ((left_image, 0), (right_image, 2)):
-                    source.upload(image)
-                    mapped = cv2.cuda.remap(source, self.gpu_maps[index],
-                                            self.gpu_maps[index+1], cv2.INTER_LINEAR)
-                    output.append(mapped.download())
-                return tuple(output)
+                source.upload(image)
+                return cv2.cuda.remap(source, self.gpu_maps[index],
+                                      self.gpu_maps[index+1], cv2.INTER_LINEAR).download()
             except (AttributeError, TypeError, cv2.error) as error:
                 print("[CUDA] remap gagal; kembali ke CPU:", error)
                 self.gpu_maps = None
+        maps = ((self.map_left_x, self.map_left_y),
+                (self.map_right_x, self.map_right_y))
+        map_x, map_y = maps[index // 2]
+        return cv2.remap(image, map_x, map_y, cv2.INTER_LINEAR)
 
-        left_rectified = cv2.remap(
-            left_image,
-            self.map_left_x,
-            self.map_left_y,
-            cv2.INTER_LINEAR
-        )
+    def rectify_left(self, image):
+        return self._rectify_one(image, 0)
 
-        right_rectified = cv2.remap(
-            right_image,
-            self.map_right_x,
-            self.map_right_y,
-            cv2.INTER_LINEAR
-        )
+    def rectify_right(self, image):
+        return self._rectify_one(image, 2)
 
-        return left_rectified, right_rectified
+    def rectify(self, left_image, right_image):
+        """Melakukan rectification pada kedua citra."""
+        if left_image is None or right_image is None:
+            raise ValueError("Citra kiri dan kanan tidak boleh None.")
+        if left_image.shape != right_image.shape:
+            raise ValueError("Ukuran citra kiri dan kanan harus sama.")
+        return self.rectify_left(left_image), self.rectify_right(right_image)
 
     def compute(self, left_image, right_image):
         """

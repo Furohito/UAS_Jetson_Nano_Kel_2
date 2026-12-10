@@ -20,7 +20,7 @@ class ColorDetector:
         # Kernel untuk membersihkan noise pada mask.
         self.kernel = np.ones((5, 5), np.uint8)
 
-    def detect(self, frame):
+    def detect(self, frame, color=None):
         """
         Mendeteksi objek merah, hijau, dan biru.
 
@@ -39,6 +39,8 @@ class ColorDetector:
         detections = []
 
         for color_name, ranges in HSV_RANGES.items():
+            if color is not None and color_name != color:
+                continue
 
             # Mask awal untuk warna yang sedang diperiksa.
             combined_mask = np.zeros(

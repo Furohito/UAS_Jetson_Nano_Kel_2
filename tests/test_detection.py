@@ -45,6 +45,10 @@ class TestColorDetection(unittest.TestCase):
             self.assertGreaterEqual(cx, x)
             self.assertGreaterEqual(cy, y)
 
+    def test_filter_selected_color(self):
+        detections = self.detector.detect(self.create_test_image(), color="BLUE")
+        self.assertEqual([item["color"] for item in detections], ["BLUE"])
+
     def test_empty_image(self):
         image = np.zeros((480, 640, 3), dtype=np.uint8)
         detections = self.detector.detect(image)

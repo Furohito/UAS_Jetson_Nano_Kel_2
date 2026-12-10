@@ -37,10 +37,13 @@ CAMERA_RIGHT_ID = 1
 CAMERA_FPS = 30
 CAMERA_FLIP_METHOD = 2
 MAX_PAIR_SKEW_MS = 25
-DISPLAY_WIDTH_PER_CAMERA = 640
+DISPLAY_WIDTH_PER_CAMERA = 960
 FPS_INTERVAL_S = 1.0
-DEPTH_INTERVAL_S = 0.25
-DEPTH_MAX_AGE_S = 1.5
+PERF_LOG_INTERVAL_S = 5.0
+# Ukuran deteksi HSV saja; frame stereo dan kalibrasi tetap resolusi asli.
+TRACKING_SCALE = 0.5
+DEPTH_INTERVAL_S = 1.0
+DEPTH_MAX_AGE_S = 2.5
 ORB_FEATURES = 450
 SELECTION_SIZE = 112
 SEARCH_MARGIN = 64
@@ -55,14 +58,6 @@ SGBM_OPTIONS = dict(disp12MaxDiff=1, uniquenessRatio=10,
 # KONFIGURASI COMPUTER VISION
 # ============================================================
 
-<<<<<<< HEAD
-=======
-
-# ============================================================
-# KONFIGURASI COMPUTER VISION
-# ============================================================
-
->>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
 MIN_CONTOUR_AREA = 500
 
 HSV_RANGES = {
@@ -93,18 +88,41 @@ MAX_DEPTH_M = 1.00
 # KONFIGURASI AKTUATOR
 # ============================================================
 
-# Tetap False selama pengujian kamera dan computer vision.
-<<<<<<< HEAD
 ENABLE_SERVO = True
-=======
-ENABLE_SERVO = False
->>>>>>> 9aac6e86406ee2a1a018f7882543505295cbd100
-ENABLE_LASER = False
+ENABLE_LASER = True
+# KY-008 diasumsikan aktif-HIGH, diverifikasi pengguna. Laser tetap menyala
+# saat aplikasi terhubung, termasuk ketika target/depth tidak valid.
+ARDUINO_SERIAL_PORT = "/dev/ttyUSB0"
+ARDUINO_BAUDRATE = 115200
+ARDUINO_TRACK_INTERVAL_S = 0.03
+
+# StandardFirmata menggunakan 57600 baud dan nomor pin Arduino, bukan pin Jetson.
+FIRMATA_BAUDRATE = 57600
+FIRMATA_PAN_PIN = 9
+FIRMATA_TILT_PIN = 10
+FIRMATA_LASER_PIN = 7
+# Posisi pusat rotasi pointer relatif terhadap kamera kiri rectified (meter).
+# Default perkiraan tanpa kalibrasi: tidak menjamin pointer mengenai target.
+POINTER_OFFSET_M = (0.0, 0.0, 0.0)
+POINTER_CALIBRATED = True
+POINTER_PAN_CENTER = 90.0
+POINTER_TILT_CENTER = 90.0
+# Waktu tunggu setelah perintah center, bukan pembacaan posisi servo.
+SERVO_CENTER_WAIT_S = 1.5
+FIRMATA_MAX_STEP_DEG = 8.0
+SERVO_SPEED_DEG_PER_S = 160.0
+# Batasi langkah setelah frame terlambat agar servo tidak meloncat mendadak.
+SERVO_MAX_ELAPSED_S = 0.1
+TARGET_SMOOTHING_ALPHA = 0.7
+# Perkiraan sudut dari tengah ke tepi gambar; perlu disesuaikan dengan mekanik.
+FALLBACK_2D_HALF_PAN_DEG = 45.0
+FALLBACK_2D_HALF_TILT_DEG = 45.0
+TARGET_MAX_DISPLACEMENT_PX = 60
 
 # Pin fisik BOARD. Balik arah menjadi -1 jika gerakan menjauhi objek.
 SERVO_PAN_PIN = 32
 SERVO_TILT_PIN = 33
-SERVO_PAN_DIRECTION = 1
+SERVO_PAN_DIRECTION = -1
 SERVO_TILT_DIRECTION = 1
 SERVO_MIN_ANGLE = 45.0
 SERVO_MAX_ANGLE = 135.0

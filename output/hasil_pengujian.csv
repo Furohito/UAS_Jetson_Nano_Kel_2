@@ -1,0 +1,6 @@
+waktu_lokal,target,status_target,status_depth,keterangan_depth,umur_depth_s,x_m,y_m,z_m,z_stereo_cm,pan_perintah_deg,tilt_perintah_deg,jarak_aktual_z_cm,error_z_cm,posisi,tinggi,percobaan,batas_area_target,pointing_error_cm,kena_target,waktu_respons_s,catatan
+2026-12-10T15:14:43,GREEN,terdeteksi,valid,"42.6 cm (0.77 s ago) | XYZ: 0.13, -0.02, 0.43 m | siluet 175.7px",0.775,0.1313414493397541,-0.023114393320479206,0.4264607429405931,42.64607429405931,87.88,97.62,,,,,,,,,,
+2026-12-10T15:14:51,GREEN,terdeteksi,valid,"41.2 cm (1.01 s ago) | XYZ: 0.14, -0.05, 0.41 m | siluet 181.7px",1.011,0.1370119660223722,-0.048560646566249546,0.4123528923967547,41.235289239675474,86.02,102.26,,,,,,,,,,
+2026-12-10T15:15:30,GREEN,terdeteksi,valid,"55.3 cm (0.88 s ago) | XYZ: 0.16, 0.00, 0.55 m | siluet 135.5px",0.883,0.1617916063468419,0.0038276999317624666,0.5531496790328674,55.314967903286735,90.05,87.62,,,,,,,,,,
+2026-12-10T15:17:12,GREEN,terdeteksi,valid,"70.2 cm (2.30 s ago) | XYZ: 0.21, 0.04, 0.70 m | siluet 106.8px",2.297,0.21040985050353517,0.0393496927754054,0.7016253780300213,70.16253780300214,88.33,79.2,,,,,,,,,,
+2026-12-10T15:17:17,GREEN,terdeteksi,valid,"68.2 cm (1.20 s ago) | XYZ: 0.21, 0.05, 0.68 m | siluet 109.9px",1.205,0.20915425390938194,0.04569434246512864,0.6820422691828765,68.20422691828765,88.39,80.61,,,,,,,,,,

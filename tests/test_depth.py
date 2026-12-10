@@ -1,5 +1,6 @@
 
 import unittest
+import cv2
 import numpy as np
 
 from src.vision.measure_depth import StereoDepthEstimator
@@ -32,6 +33,24 @@ class TestDepthEstimation(unittest.TestCase):
 
         self.assertEqual(left_rect.shape, left.shape)
         self.assertEqual(right_rect.shape, right.shape)
+
+    def test_individual_rectification_matches_pair(self):
+        rng = np.random.RandomState(42)
+        left = rng.randint(0, 256, (IMAGE_HEIGHT, IMAGE_WIDTH, 3), dtype=np.uint8)
+        right = rng.randint(0, 256, (IMAGE_HEIGHT, IMAGE_WIDTH, 3), dtype=np.uint8)
+        pair_left, pair_right = self.estimator.rectify(left, right)
+        np.testing.assert_array_equal(pair_left, self.estimator.rectify_left(left))
+        np.testing.assert_array_equal(pair_right, self.estimator.rectify_right(right))
+        np.testing.assert_array_equal(pair_left, cv2.remap(
+            left, self.estimator.map_left_x, self.estimator.map_left_y, cv2.INTER_LINEAR))
+        np.testing.assert_array_equal(pair_right, cv2.remap(
+            right, self.estimator.map_right_x, self.estimator.map_right_y, cv2.INTER_LINEAR))
+
+    def test_individual_rectification_rejects_bad_input(self):
+        with self.assertRaises(ValueError):
+            self.estimator.rectify_left(None)
+        with self.assertRaises(ValueError):
+            self.estimator.rectify_right(np.zeros((10, 10, 3), dtype=np.uint8))
 
     def test_compute_output_shapes(self):
         left = np.zeros(
