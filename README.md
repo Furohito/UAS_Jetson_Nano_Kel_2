@@ -1,166 +1,101 @@
-# Stereo vision dan pan–tilt Firmata
+# UAS_Jetson_Nano_Kel_2
 
-Jetson Nano menggunakan dua kamera untuk mendeteksi target merah, hijau atau
-biru dan mengestimasi XYZ dari stereo. Sistem menunggu klik pada objek sebelum
-mengikuti warna yang dipilih. Jika ada beberapa objek warna yang sama, objek
-terbesar dipilih. R atau klik kanan menghapus pilihan dan menunggu klik baru.
-Servo menggunakan posisi piksel target yang dipilih (mode 2D), dengan filter
-ringan dan batas langkah. Pengukuran stereo tetap berjalan untuk menampilkan
-jarak dan XYZ bila valid, tetapi tidak mengendalikan servo. Saat target hilang,
-servo menahan posisi terakhir.
+## Cara kerja singkat
 
-## Status dan keselamatan
+Jetson Nano membaca dua kamera. Pengguna mengeklik benda merah, hijau, atau biru pada pratinjau. OpenCV mencari area dengan warna tersebut pada citra kiri. Jika ada dua benda sewarna, program memilih area terbesar, sehingga kotak deteksi bisa berpindah ke benda lain.
 
-**Laser diperintahkan ON secara default saat aplikasi terhubung ke Uno**, juga
-saat target hilang, depth invalid, dan sebelum servo dikalibrasi. Ini pilihan
-pengguna dan **tidak memenuhi syarat keselamatan pointer pada soal UAS**.
-Atur `ENABLE_LASER = False` untuk pengujian tanpa laser. Saat keluar normal,
-aplikasi mencoba mengirim OFF, tetapi StandardFirmata tidak menjamin OFF saat
-USB terputus, aplikasi hang atau Arduino reset. Sediakan pemutus daya manual;
-watchdog hardware independen tetap direkomendasikan. Gunakan laser Class 1/2,
-jangan arahkan ke mata atau permukaan reflektif, dan uji awal dengan LED.
-Status laser pada layar menunjukkan perintah, bukan pembacaan fisik.
+Program menggunakan pasangan citra kiri dan kanan yang sudah dikoreksi dengan kalibrasi stereo untuk memperkirakan posisi **X, Y, Z**. Jarak di layar adalah **kedalaman Z**. Pada sistem dengan aktuator, Jetson menggunakan posisi objek **dalam piksel**, bukan XYZ, untuk menentukan perintah pan dan tilt. Python mengirim perintah melalui **pyFirmata**, yang memakai **pySerial** untuk komunikasi USB dengan **StandardFirmata** pada Arduino Uno. Pemrosesan gambar tetap dilakukan di Jetson.
 
-Tracking bergantung pada kualitas stereo dan identifikasi warna, bukan jaminan
-identitas objek. Dua objek dengan warna sama dapat tertukar. Mode 2D adalah
-perkiraan tanpa jarak atau offset kamera-pointer: titik laser dapat meleset dan
-gerakan saat depth tidak valid tidak memenuhi kondisi aman soal UAS. Sudut 2D
-berasal dari pemetaan gambar ke servo, bukan umpan balik posisi laser. Target
-hilang menghentikan perintah gerak baru.
-Servo menahan posisi, bukan dilepas dari daya.
-Tidak ada umpan balik posisi atau jaminan berhenti pada kerusakan hardware.
+## Cara menggunakan aplikasi
 
-## Wiring dan persiapan
+### 1. Siapkan perangkat dan pustaka
 
-* Jetson USB ke Arduino Uno dengan StandardFirmata (57600 baud); default
-  `/dev/ttyUSB0`, ubah `ARDUINO_SERIAL_PORT` di `src/config.py` bila perlu.
-* Sinyal pan ke Uno D9 dan tilt ke D10. D7 adalah kontrol laser aktif-HIGH.
-  Pengguna harus memverifikasi fungsi pin S, tegangan dan arus modul KY-008
-  sebelum menghubungkannya; beberapa varian berbeda dan pin Uno memiliki batas arus.
-* Suplai 5 V servo terpisah dengan kapasitas cukup; satukan GND suplai servo dan
-  Arduino. Jangan menyalakan dua servo dari pin 5 V Uno. Verifikasi spesifikasi
-  board, polaritas dan rangkaian sebelum menyalakan.
-  Jetson pin fisik 2 = 5 V dan 6 = GND, tetapi adaptor 5 V 4 A tidak
-  membuktikan header dapat memasok dua servo; ukur arus/tegangan dan verifikasi
-  batas board sebelum mempertimbangkan pemakaian header untuk servo.
-* Upload contoh **StandardFirmata** lewat Arduino IDE, lalu tutup Serial Monitor.
-  Lihat `arduino/README.md` untuk petunjuk.
-
-## Instalasi dan konfigurasi
-
-Gunakan Python 3.6+ dan OpenCV/NumPy yang kompatibel dengan JetPack. Pada
-Jetson, instal pyFirmata yang kompatibel, misalnya:
+Untuk demonstrasi kamera, gunakan Jetson Nano dengan JetPack, dua kamera CSI, dan desktop yang dapat menampilkan jendela OpenCV. Contoh perintah mengasumsikan salinan repositori bernama `UAS_Jetson_Nano_Kel_2`. Buka terminal dari folder induknya:
 
 ```bash
-python3 -m pip install "pyFirmata==1.1.0"
-python3 -m src.main
+cd UAS_Jetson_Nano_Kel_2
 ```
 
-## Center servo dan pemasangan horn
+| Perangkat lunak | Fungsi |
+| --- | --- |
+| Python 3.6.9+ | Menjalankan aplikasi dan skrip ringkasan hasil. |
+| OpenCV (`cv2`) dengan dukungan GStreamer pada JetPack | Membaca kamera, mendeteksi warna HSV, memproses citra stereo, dan menampilkan pratinjau. CUDA opsional untuk koreksi citra. |
+| NumPy (`numpy`) | Mengolah matriks citra dan membaca parameter kalibrasi `.npz`. |
+| pyFirmata 1.1.0 dan pySerial (`serial`) | Komunikasi dengan Uno. StandardFirmata adalah firmware di Uno, bukan pustaka Python. |
 
-Pada koneksi awal, program memerintahkan kedua servo ke sudut tengah (default
-90°), menunggu 1,5 detik, lalu mulai tracking. Saat keluar normal dengan Q
-atau Ctrl+C, program mencoba mematikan laser, memerintahkan kembali ke tengah,
-menunggu, lalu menutup koneksi. Atur waktu dengan `SERVO_CENTER_WAIT_S`.
-Gerakan ke tengah dapat terjadi cepat; pastikan area mekanik kosong.
-
-Untuk center tanpa kamera, putuskan daya laser lalu jalankan:
+Gunakan OpenCV dan NumPy yang sesuai dengan JetPack. Periksa apakah keduanya bisa diimpor; untuk instalasi yang juga memakai Uno, pasang pustaka komunikasinya:
 
 ```bash
-python3 -m scripts.center_servo
+python3 -c "import cv2, numpy; print(cv2.__version__, numpy.__version__)"
+python3 -m pip install "pyFirmata==1.1.0" pyserial
 ```
 
-Tunggu gerak berhenti, **matikan daya servo**, lalu pasang horn pada orientasi
-tengah mekanik. Enter menutup skrip. Skrip memerintahkan laser OFF, namun ini
-tidak menggantikan pemutusan daya laser fisik. SG90 tidak memberikan umpan
-balik posisi: perintah dan waktu tunggu tidak membuktikan center tercapai.
-Jika daya/USB terputus, proses crash, servo macet atau perintah gagal,
-servo tidak dijamin bisa kembali ke tengah. Jangan mengandalkan ini sebagai
-mekanisme keselamatan.
+### 2. Siapkan kamera dan jalankan demonstrasi tanpa aktuator
 
-Pengaturan awal `POINTER_CALIBRATED = True` memungkinkan tracking 2D dicoba,
-bukan berarti pointer sudah dikalibrasi. Kamera dan servo terpisah, sehingga
-pemetaan 2D dapat meleset. `POINTER_OFFSET_M` tidak digunakan untuk tracking 2D;
-kalibrasi offset saja tidak menjamin laser tepat pada target. Periksa arah,
-sudut tengah dan batas servo dengan laser
-terputus. Gerakan pertama dapat menuju posisi tengah yang diasumsikan; mulai
-tanpa beban dan awasi area gerak. Jika gerak tidak aman, hentikan aplikasi.
-Rentang perkiraan 2D diatur dengan `FALLBACK_2D_HALF_PAN_DEG` dan
-`FALLBACK_2D_HALF_TILT_DEG`. Arah memakai `SERVO_PAN_DIRECTION` dan
-`SERVO_TILT_DIRECTION`; pan diset -1 sesuai laporan arah terbalik.
-`TARGET_SMOOTHING_ALPHA`, `SERVO_SPEED_DEG_PER_S`, `FIRMATA_MAX_STEP_DEG`
-dan `ARDUINO_TRACK_INTERVAL_S` mengatur kehalusan dan kecepatan. Langkah
-perintah dihitung dari waktu sebenarnya dan dibatasi setelah jeda; ini bukan
-umpan balik atau jaminan kecepatan fisik konstan. Lakukan
-penyesuaian bertahap tanpa laser.
-
-## Performa Jetson dan CUDA
-
-Deteksi warna memproses hanya warna terpilih sekali per frame pada setengah
-ukuran; kotak dikembalikan ke koordinat asli sebelum pengukuran stereo. Objek
-sangat kecil dapat lebih sulit dideteksi. Depth tetap
-berjalan di worker dan dijadwalkan paling cepat setiap 1 detik untuk mengurangi
-beban; hasil jarak dapat lebih lambat dari tracking. Kamera kanan hanya
-di-rectify ketika ada pengukuran depth yang dijadwalkan, menggunakan pasangan
-kiri–kanan dari pembacaan kamera yang sama. Resolusi stereo tidak
-diubah karena harus sesuai dengan file kalibrasi. FPS di layar perlu diukur
-pada perangkat; tidak ada jaminan FPS atau kecepatan mekanis tertentu. Setiap
-lima detik log `[PERF]` menunjukkan waktu rata-rata penarikan pasangan kamera,
-rectification kiri (termasuk grayscale), rectification kanan (rata-rata atas
-semua frame), deteksi dan tampilan dalam ms/frame.
-Pekerjaan depth berjalan di worker terpisah dan tidak dihitung dalam waktu
-deteksi; tetap dapat membebani CPU. FPS `cam` yang ditampilkan adalah pasangan
-yang diproses per detik, bukan pengukuran FPS mentah sensor.
-
-Program mencoba CUDA untuk **rectification** jika OpenCV mendeteksi perangkat
-dan memiliki binding `cv2.cuda.remap`; jika tidak, otomatis memakai CPU. Deteksi
-HSV, SGBM dan kontrol servo masih menggunakan CPU. Log saat mulai menunjukkan
-backend yang dipakai; GPU tidak otomatis lebih cepat karena transfer gambar.
-Periksa Jetson dengan:
-
-```bash
-python3 -c "import cv2; print(cv2.__version__); print(cv2.cuda.getCudaEnabledDeviceCount()); print(hasattr(cv2.cuda, 'remap'))"
-tegrastats
-```
-
-Pada OpenCV sistem Jetson ini, CPU fallback dapat dipakai tanpa build CUDA.
-Pantau suhu dan daya Jetson; mode performa memerlukan pendinginan dan suplai
-memadai.
-
-## Verifikasi UAS
-
-### Mencatat hasil pengujian dengan tombol S
-
-1. Jalankan `python3 -m src.main`, klik objek target sampai warna terdeteksi.
-2. Fokuskan jendela kamera dan tekan **S**, atau klik **SIMPAN CSV**. Satu
-   snapshot langsung ditambahkan ke `output/hasil_pengujian.csv`, tanpa input
-   terminal. Baris `CSV:` di preview menunjukkan berhasil atau gagal.
-   Simpan hanya ketika target terdeteksi; jika depth belum valid, kolom XYZ
-   kosong dan status depth dicatat tidak valid.
-3. Jarak aktual Z, posisi, pointing error, kena target dan data manual lainnya
-   tidak diukur otomatis. Lengkapi pada CSV untuk analisis; jika mengedit CSV,
-   hitung juga `error_z_cm` sebagai selisih absolut Z stereo dan Z aktual.
-4. Buat ringkasan dan penilaian kriteria dari CSV yang sama:
+1. Hubungkan kedua kamera. Pengaturan bawaan di [`src/config.py`](src/config.py) menggunakan kamera kiri ID `0`, kamera kanan ID `1`, dan resolusi `1280 × 720`.
+2. Pastikan [`calibration/stereo_calibration.npz`](calibration/stereo_calibration.npz) sesuai dengan pasangan kamera, urutan kiri–kanan, resolusi, dan posisi pemasangan saat ini.
+3. Putuskan daya laser. Di `src/config.py`, atur `ENABLE_SERVO = False` dan `ENABLE_LASER = False`. Dengan kedua nilai ini, aplikasi menjalankan deteksi, stereo, dan pencatatan CSV tanpa membuka koneksi Arduino.
+4. Dari direktori `UAS_Jetson_Nano_Kel_2`, jalankan:
 
    ```bash
-   python3 -m scripts.ringkasan_pengujian
+   python3 -m src.main
    ```
 
-   Keluaran skrip mencakup ringkasan per target, baris `KRITERIA`
-   (jumlah target berbeda minimal 3 dan success rate minimal 80%, masing-
-   masing ditandai `LULUS`/`BELUM`), serta `ANALISIS PER JARAK AKTUAL Z`
-   yang mengelompokkan rata-rata error depth dan pointing error per jarak.
-   Data kosong tidak pernah ditandai lulus.
+> [!WARNING]
+> Pada konfigurasi bawaan proyek, laser diperintahkan menyala saat aplikasi terhubung ke Uno, bahkan sebelum objek dipilih. Status di layar menunjukkan perintah perangkat lunak, bukan pembacaan kondisi fisik.
 
-Jalankan `python3 -m unittest discover -s tests -p "test_*.py" -v`. Test
-software tidak menggantikan pengujian Jetson, servo, stereo dan rangkaian.
-Ukur error jarak, pointing error, waktu respons dan success rate pada minimal
-tiga jarak, tiga posisi horizontal dan dua ketinggian; lakukan minimal lima
-percobaan setiap kombinasi terpilih. Uji target berpindah dan hilang. Soal juga
-meminta perbandingan monocular–stereo yang dikalibrasi, dokumentasi mekanik,
-hasil dan video; metode monocular dan hasil pengujian tersebut belum tersedia.
-Tidak ada klaim bahwa target 80% telah tercapai.
-Rincian persyaratan yang belum dipatuhi dan yang belum terverifikasi ada di
-`docs/STATUS_UAS.md`.
+### 3. Pilih objek, baca jarak, dan simpan hasil
 
-`docs/ARDUINO_INTEGRATION.md` berisi petunjuk integrasi Firmata dan wiring.
+| Tindakan | Hasil yang dapat diamati |
+| --- | --- |
+| Letakkan benda berwarna dalam pandangan kedua kamera, lalu klik kiri pada benda di pratinjau. | Program mulai mengikuti warna yang dipilih. Kotak deteksi bisa muncul sebelum pengukuran jarak selesai. |
+| Tahan benda tetap di tempatnya. | Ketika hasil stereo valid, layar menampilkan XYZ dalam meter dan Z dalam sentimeter. Rentang Z yang diterima secara bawaan adalah 30–100 cm. `N/A` berarti belum ada hasil yang bisa dipakai, misalnya karena hasil sudah terlalu lama atau objek berpindah. |
+| Fokuskan jendela kamera dan tekan **S**, atau klik **SIMPAN CSV** saat objek terdeteksi. | Satu rekaman ditambahkan ke `UAS_Jetson_Nano_Kel_2/output/hasil_pengujian.csv`. Periksa pesan `CSV:` pada pratinjau. Jika kedalaman tidak valid, kolom XYZ dibiarkan kosong. |
+| Tekan **R** atau klik kanan. | Pilihan dihapus. Klik benda lain untuk memulai pengamatan berikutnya. |
+| Tekan **Q** di jendela kamera. | Aplikasi keluar dan menutup pratinjau. |
+
+Untuk membandingkan hasil dengan pengukuran manual, isi `jarak_aktual_z_cm` pada baris yang sesuai dan catat `error_z_cm` sebagai selisih absolut antara Z stereo dan Z aktual. Dari direktori repositori, jalankan `python3 -m scripts.ringkasan_pengujian` untuk membaca ringkasan CSV terbaru.
+
+## Dokumentasi foto dan video
+
+**[Tonton video hasil pengujian di Google Drive](https://drive.google.com/file/d/1vAyU_-hXZ0CVG1jarEPOMIT5hWYWZ1PU/view?usp=sharing)**
+
+### Skema dan foto rangkaian
+
+![Skema sambungan antarkomponen](docs/gambar/Skema_Wiring.jpeg)
+
+| Foto rangkaian 1 dan 2 | Foto rangkaian 3 dan 4 |
+| --- | --- |
+| ![Rangkaian komponen, foto 1](docs/gambar/Wiring_Komponen.jpg) | ![Rangkaian komponen, foto 3](docs/gambar/Wiring_Komponen_3.jpg) |
+| ![Rangkaian komponen, foto 2](docs/gambar/Wiring_Komponen_2.jpg) | ![Rangkaian komponen, foto 4](docs/gambar/Wiring_Komponen_4.jpg) |
+
+### Foto pengujian
+
+| Deteksi objek | Penghitungan jarak |
+| --- | --- |
+| ![Pengujian deteksi, foto 1](docs/gambar/Pengujian_Deteksi_Laser.jpg) | ![Pengujian jarak, foto 1](docs/gambar/Pengujian_Penghitungan_Jarak.jpg) |
+| ![Pengujian deteksi, foto 2](docs/gambar/Pengujian_Deteksi_Laser_2.jpg) | ![Pengujian jarak, foto 2](docs/gambar/Pengujian_Penghitungan_Jarak_2.jpg) |
+
+![Percobaan penghitungan jarak](docs/gambar/Pengujian_Penghitungan_Jarak_Percobaan.jpg)
+
+## Kekurangan proyek terhadap soal UAS
+
+- ❌ **Kondisi aman:** ketika objek hilang, perintah gerak baru berhenti, tetapi pointer tetap diperintahkan menyala pada konfigurasi bawaan. Ketika objek terlihat tetapi kedalaman tidak valid, servo masih dapat bergerak mengikuti posisi 2D.
+- ❌ **Kendali 3D dan operasi otomatis:** XYZ belum digunakan untuk menentukan sudut pan–tilt dengan memperhitungkan posisi relatif kamera dan pointer. Pemilihan warna awal masih memerlukan klik pengguna.
+- ⚠️ **Cakupan uji:** CSV hanya berisi target hijau. Belum ada bukti lengkap untuk tiga target pada tiga jarak, tiga posisi horizontal, dua ketinggian, dan lima ulangan per kombinasi terpilih. Hasil perbandingan monocular–stereo terkalibrasi juga belum tersedia.
+- 📄 **Kelengkapan laporan:** diagram arsitektur tersendiri, konfigurasi mekanik berlabel, dan tabel kontribusi anggota belum ditemukan dalam dokumentasi yang diperiksa. Lihat [evaluasi per persyaratan UAS](EVALUASI_UAS.md).
+
+## Hasil pengujian dari CSV
+
+Berikut kelima rekaman tanggal **10 Desember 2026** dari [`UAS_Jetson_Nano_Kel_2/output/hasil_pengujian.csv`](output/hasil_pengujian.csv). Semua berlabel `GREEN`, dengan status target `terdeteksi` dan status kedalaman `valid`. Nilai pada tabel dibulatkan; file CSV menyimpan presisi asli dan seluruh kolom.
+
+| Waktu lokal | X (m) | Y (m) | Z (m) | Z stereo (cm) | Umur sampel (s) | Perintah pan (°) | Perintah tilt (°) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15:14:43 | 0,131 | −0,023 | 0,426 | 42,65 | 0,775 | 87,88 | 97,62 |
+| 15:14:51 | 0,137 | −0,049 | 0,412 | 41,24 | 1,011 | 86,02 | 102,26 |
+| 15:15:30 | 0,162 | 0,004 | 0,553 | 55,31 | 0,883 | 90,05 | 87,62 |
+| 15:17:12 | 0,210 | 0,039 | 0,702 | 70,16 | 2,297 | 88,33 | 79,20 |
+| 15:17:17 | 0,209 | 0,046 | 0,682 | 68,20 | 1,205 | 88,39 | 80,61 |
+
+> [!NOTE]
+> Z stereo adalah estimasi kamera, sudut pan–tilt adalah perintah, dan umur sampel bukan waktu respons servo. Kolom jarak aktual, *pointing error*, kena/tidak kena, dan waktu respons masih kosong. Karena itu, akurasi jarak dan kriteria keberhasilan pointing **≥80% belum dapat dinilai** dari kelima rekaman ini.
