@@ -60,9 +60,19 @@ Untuk membandingkan hasil dengan pengukuran manual, isi `jarak_aktual_z_cm` pada
 
 **[Tonton video hasil pengujian di Google Drive](https://drive.google.com/file/d/1vAyU_-hXZ0CVG1jarEPOMIT5hWYWZ1PU/view?usp=sharing)**
 
-### Skema dan foto rangkaian
+### Diagram arsitektur dan skema
 
-![Skema sambungan antarkomponen](docs/gambar/Skema_Wiring.jpeg)
+| Diagram arsitektur sistem | Skema sambungan antarkomponen |
+| --- | --- |
+| ![Diagram arsitektur sistem pan-tilt kamera](docs/gambar/Arsitektur_Diagram.jpg) | ![Skema sambungan antarkomponen](docs/gambar/Skema_Wiring.jpeg) |
+
+### Konfigurasi mekanik dan rangkaian elektronik
+
+| Konfigurasi laser dan dua servo | Diagram rangkaian elektronik |
+| --- | --- |
+| ![Konfigurasi mekanik laser dan dua servo](docs/gambar/Konfigurasi_Laser_Servo.jpg) | ![Diagram rangkaian elektronik](docs/gambar/Rangkaian_Elektronik.jpg) |
+
+### Foto rangkaian
 
 | Foto rangkaian 1 dan 2 | Foto rangkaian 3 dan 4 |
 | --- | --- |
@@ -75,15 +85,14 @@ Untuk membandingkan hasil dengan pengukuran manual, isi `jarak_aktual_z_cm` pada
 | --- | --- |
 | ![Pengujian deteksi, foto 1](docs/gambar/Pengujian_Deteksi_Laser.jpg) | ![Pengujian jarak, foto 1](docs/gambar/Pengujian_Penghitungan_Jarak.jpg) |
 | ![Pengujian deteksi, foto 2](docs/gambar/Pengujian_Deteksi_Laser_2.jpg) | ![Pengujian jarak, foto 2](docs/gambar/Pengujian_Penghitungan_Jarak_2.jpg) |
-
-![Percobaan penghitungan jarak](docs/gambar/Pengujian_Penghitungan_Jarak_Percobaan.jpg)
+| ![Percobaan penghitungan jarak](docs/gambar/Pengujian_Penghitungan_Jarak_Percobaan.jpg) | ![Simpan data pengujian ke CSV](docs/gambar/Simpan_Data_Pengujian.jpg) |
 
 ## Kekurangan proyek terhadap soal UAS
 
 - ❌ **Kondisi aman:** ketika objek hilang, perintah gerak baru berhenti, tetapi pointer tetap diperintahkan menyala pada konfigurasi bawaan. Ketika objek terlihat tetapi kedalaman tidak valid, servo masih dapat bergerak mengikuti posisi 2D.
 - ❌ **Kendali 3D dan operasi otomatis:** XYZ belum digunakan untuk menentukan sudut pan–tilt dengan memperhitungkan posisi relatif kamera dan pointer. Pemilihan warna awal masih memerlukan klik pengguna.
 - ⚠️ **Cakupan uji:** CSV hanya berisi target hijau. Belum ada bukti lengkap untuk tiga target pada tiga jarak, tiga posisi horizontal, dua ketinggian, dan lima ulangan per kombinasi terpilih. Hasil perbandingan monocular–stereo terkalibrasi juga belum tersedia.
-- 📄 **Kelengkapan laporan:** diagram arsitektur tersendiri, konfigurasi mekanik berlabel, dan tabel kontribusi anggota belum ditemukan dalam dokumentasi yang diperiksa. Lihat [evaluasi per persyaratan UAS](EVALUASI_UAS.md).
+- 📄 **Kelengkapan laporan:** tabel kontribusi anggota belum ditemukan dalam dokumentasi yang diperiksa; diagram arsitektur, konfigurasi mekanik berlabel, dan diagram rangkaian elektronik sudah ditambahkan. Lihat [evaluasi per persyaratan UAS](EVALUASI_UAS.md).
 
 ## Hasil pengujian dari CSV
 
